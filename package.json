@@ -1,0 +1,11 @@
+{
+  "name": "cinecircle",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["client", "server"],
+  "scripts": {
+    "dev": "npm run dev --workspace cinecircle-client",
+    "dev:api": "npm run dev --workspace cinecircle-api",
+    "build": "npm run build --workspace cinecircle-client && npm run build --workspace cinecircle-api"
+  }
+}

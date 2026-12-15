@@ -1,0 +1,41 @@
+# Node artifacts
+node_modules/
+dist/
+
+# Environment / secrets — commit only .env.example
+.env
+.env.dev
+.env.qa
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# IDE
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Media (if file uploads are added later)
+uploads/
+*.mp4
+*.avi
+*.mov
+*.wmv
+*.tiff
+*.flv
+
+# Keys / certs
+*.pem
+*.key
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Build artifacts
+build/
+temp/
