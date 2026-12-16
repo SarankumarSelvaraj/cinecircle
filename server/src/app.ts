@@ -34,15 +34,7 @@ app.use(helmet());
 app.use(
   cors({
     credentials: true,
-    origin: (origin, callback) => {
-      const allowedOrigins = config.clientOrigin.split(",").map((o: string) => o.trim());
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      callback(
-        new ApiError(403, apiMessage.unauthorized, true)
-      );
-    },
+    origin: true,
   })
 );
 app.options("*", cors());

@@ -26,9 +26,6 @@ const schema = Joi.object()
     REFRESH_TOKEN_SECRET: Joi.string().required(),
     REFRESH_TOKEN_EXPIRES_IN: Joi.string().default("7d"),
 
-    // Client
-    CLIENT_ORIGIN: Joi.string().required(),
-
     // OMDb
     OMDB_API_KEY: Joi.string().allow("").default(""),
     OMDB_BASE_URL: Joi.string().default("https://www.omdbapi.com"),
@@ -64,8 +61,6 @@ export = {
     refreshSecret: value.REFRESH_TOKEN_SECRET,
     refreshExpiresIn: value.REFRESH_TOKEN_EXPIRES_IN,
   },
-
-  clientOrigin: value.CLIENT_ORIGIN,
 
   omdb: {
     apiKey: value.OMDB_API_KEY,
