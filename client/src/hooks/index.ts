@@ -9,3 +9,4 @@ export * from "./useDebounce";
 export * from "./useLocalStorage";
 export * from "./useAuth";
 export * from "./useStore";
+export * from "./useLanguageSuggestions";

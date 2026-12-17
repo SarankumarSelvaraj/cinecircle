@@ -11,7 +11,6 @@ import { Poster } from "../../components/views/Poster";
 import { Rating } from "../../components/views/Rating";
 import { ReviewCard } from "../../components/views/ReviewCard";
 import { EmptyState } from "../../components/views/EmptyState";
-import { movies } from "../../utils/storeData";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
 import { CSSProperties, FormEvent, useEffect, useState } from "react";
@@ -20,8 +19,8 @@ import { ArrowLeft, BookmarkCheck, Film, MessageCircle, Plus, Send, Sparkles, St
 
 export function MovieDetailsPage() {
   const { movieId = "" } = useParams();
-  const localMovie = movies.find((m) => m.id === movieId);
-  const { watchlist, toggleWatchlist, reviews, addReview, catalogMovies } = useStore();
+  const { watchlist, toggleWatchlist, reviews, addReview, findMovie, addMoviesToCatalog } = useStore();
+  const localMovie = findMovie(movieId);
 
   const [reviewOpen, setReviewOpen] = useState(false);
   const [remoteMovie, setRemoteMovie] = useState<IMovie | null>(null);
@@ -43,7 +42,13 @@ export function MovieDetailsPage() {
       if (!isValidId) { setDetailLoading(false); return; }
       setDetailLoading(true);
       void apiRequest<any>(`/movies/provider/${movieId}`)
-        .then((result) => { if (active) setRemoteMovie(transformApiMovie(result)); })
+        .then((result) => {
+          if (active) {
+            const fetched = transformApiMovie(result);
+            setRemoteMovie(fetched);
+            addMoviesToCatalog([fetched]);
+          }
+        })
         .catch(() => { if (active) setRemoteMovie(null); })
         .finally(() => { if (active) setDetailLoading(false); });
     }
@@ -84,7 +89,7 @@ export function MovieDetailsPage() {
     return () => { active = false; };
   }, [movieId, localMovie, detailAttempt]);
 
-  const movie = localMovie ?? catalogMovies.find((m) => m.id === movieId) ?? remoteMovie;
+  const movie = localMovie ?? remoteMovie;
 
   if (!movie) {
     return detailLoading

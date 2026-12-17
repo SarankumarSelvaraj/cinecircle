@@ -6466,3 +6466,232 @@ body {
   width: 100%;
   justify-content: center;
 }
+
+/* --- Language suggestions section ------------------------------------------ */
+.language-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.language-suggestions-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.language-suggestions-header strong {
+  color: var(--color-text);
+}
+
+.language-suggestions-header .text-button {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* --- Skeleton / loading states ---------------------------------------------- */
+
+@keyframes cc-shimmer {
+  0% {
+    background-position: -600px 0;
+  }
+  100% {
+    background-position: 600px 0;
+  }
+}
+
+/* Movie card skeleton — matches the exact card shape */
+.movie-card-skeleton {
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.movie-card-skeleton .skel-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.movie-card-skeleton .skel-line {
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 5px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+  animation-delay: 0.1s;
+}
+
+.movie-card-skeleton .skel-line.short {
+  width: 55%;
+  margin-top: 6px;
+  animation-delay: 0.2s;
+}
+
+/* Trending feature skeleton */
+.skel-feature {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 28px;
+  margin-bottom: 36px;
+}
+
+.skel-feature .skel-poster {
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.skel-feature .skel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.skel-feature .skel-body .skel-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+}
+
+.skel-feature .skel-body .skel-line:nth-child(1) {
+  width: 60%;
+  height: 28px;
+  border-radius: 8px;
+}
+.skel-feature .skel-body .skel-line:nth-child(2) {
+  width: 100%;
+  animation-delay: 0.05s;
+}
+.skel-feature .skel-body .skel-line:nth-child(3) {
+  width: 90%;
+  animation-delay: 0.1s;
+}
+.skel-feature .skel-body .skel-line:nth-child(4) {
+  width: 50%;
+  animation-delay: 0.15s;
+}
+.skel-feature .skel-body .skel-line:nth-child(5) {
+  width: 130px;
+  height: 34px;
+  border-radius: 9px;
+  margin-top: 6px;
+  animation-delay: 0.2s;
+}
+
+/* Aside spotlight skeleton */
+.skel-spotlight {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.skel-spotlight .skel-poster {
+  aspect-ratio: 2 / 3;
+  border-radius: 7px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+}
+
+.skel-spotlight .skel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.skel-spotlight .skel-body .skel-line {
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+}
+
+.skel-spotlight .skel-body .skel-line:nth-child(1) {
+  width: 80%;
+  animation-delay: 0.05s;
+}
+.skel-spotlight .skel-body .skel-line:nth-child(2) {
+  width: 55%;
+  animation-delay: 0.1s;
+}
+
+/* Legacy aliases so existing code keeps working */
+.skeleton-card {
+  pointer-events: none;
+}
+.skeleton-poster {
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+}
+.skeleton-line {
+  height: 10px;
+  border-radius: 5px;
+  margin-top: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 1200px 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+}
+.skeleton-line.short {
+  width: 55%;
+}

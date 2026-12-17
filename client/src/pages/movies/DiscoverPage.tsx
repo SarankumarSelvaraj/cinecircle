@@ -5,72 +5,85 @@
  * Copyright ©
  *************************************************/
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Film, Search, SlidersHorizontal, X } from "lucide-react";
 import { MovieCard } from "../../components/views/MovieCard";
 import { EmptyState } from "../../components/views/EmptyState";
 import { IMovie } from "../../entities";
-import { movies, genres, languages } from "../../utils/storeData";
+import { genres, languages } from "../../utils/storeData";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
+import { useStore } from "../../hooks/useStore";
+import { MovieGridSkeleton } from "../../components/views/MovieCardSkeleton";
 
 export function DiscoverPage() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
+  const { addMoviesToCatalog } = useStore();
 
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [debounced, setDebounced] = useState(query);
   const [genre, setGenre] = useState("All films");
   const [language, setLanguage] = useState("All languages");
   const [year, setYear] = useState("Any year");
-  const [remoteMovies, setRemoteMovies] = useState<IMovie[] | null>(null);
-  const [catalogError, setCatalogError] = useState("");
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogRetry, setCatalogRetry] = useState(0);
+
+  // movies: null = not yet fetched, [] = fetched but empty, [...] = results
+  const [movies, setMovies] = useState<IMovie[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     setQuery(params.get("q") ?? "");
   }, [location.search]);
 
+  // debounce search input
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(query), 250);
+    const timer = window.setTimeout(() => setDebounced(query), 350);
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  // fetch on every debounced query change or retry
   useEffect(() => {
-    if (!apiConfigured) { setRemoteMovies(null); return; }
+    if (!apiConfigured) {
+      setMovies([]);
+      setLoading(false);
+      return;
+    }
+
     let active = true;
-    setCatalogLoading(true);
-    setCatalogError("");
+    setLoading(true);
+    setError("");
+
     const path = debounced.trim()
       ? `/movies/search?q=${encodeURIComponent(debounced.trim())}&page=1`
       : "/movies/popular";
-    void apiRequest<any[]>(path)
+
+    apiRequest<any[]>(path)
       .then((items) => {
-        if (active) setRemoteMovies((Array.isArray(items) ? items : []).map(transformApiMovie));
+        if (!active) return;
+        const mapped = (Array.isArray(items) ? items : []).map(transformApiMovie);
+        setMovies(mapped);
+        addMoviesToCatalog(mapped);
       })
-      .catch((error: Error) => { if (active) { setRemoteMovies(null); setCatalogError(error.message); } })
-      .finally(() => { if (active) setCatalogLoading(false); });
+      .catch((err: Error) => {
+        if (!active) return;
+        setError(err.message);
+        setMovies([]);
+      })
+      .finally(() => { if (active) setLoading(false); });
+
     return () => { active = false; };
-  }, [debounced, catalogRetry]);
+  }, [debounced, retry]);
 
-  const localFiltered = useMemo(() => {
-    return movies.filter((movie) => {
-      const matchesQuery = !debounced || `${movie.title} ${movie.director} ${movie.genres.join(" ")}`.toLowerCase().includes(debounced.toLowerCase());
-      const matchesGenre = genre === "All films" || movie.genres.includes(genre);
-      const matchesLanguage = language === "All languages" || movie.language === language;
-      const matchesYear = year === "Any year" || movie.year === Number(year);
-      return matchesQuery && matchesGenre && matchesLanguage && matchesYear;
-    });
-  }, [debounced, genre, language, year]);
-
-  const filtered = (remoteMovies ?? localFiltered).filter(
-    (movie) =>
-      (genre === "All films" || movie.genres.includes(genre)) &&
-      (language === "All languages" || movie.language === language) &&
-      (year === "Any year" || movie.year === Number(year))
-  );
+  // apply genre / language / year filters client-side on top of fetched list
+  const filtered = (movies ?? []).filter((movie) => {
+    const matchesGenre = genre === "All films" || movie.genres.includes(genre);
+    const matchesLanguage = language === "All languages" || movie.language === language;
+    const matchesYear = year === "Any year" || movie.year === Number(year);
+    return matchesGenre && matchesLanguage && matchesYear;
+  });
 
   const render_heading = () => (
     <div className="page-heading">
@@ -113,25 +126,54 @@ export function DiscoverPage() {
       <select value={year} onChange={(e) => setYear(e.target.value)} aria-label="Filter by year">
         {["Any year", "2024", "2023", "2022", "2020", "2019"].map((item) => <option key={item}>{item}</option>)}
       </select>
-      <span className="result-count">{catalogLoading ? "Searching…" : `${filtered.length} films`}</span>
+      <span className="result-count">
+        {loading ? "Searching…" : `${filtered.length} film${filtered.length !== 1 ? "s" : ""}`}
+      </span>
     </div>
   );
 
   const render_grid = () => {
-    if (filtered.length) {
-      return <div className="movie-grid">{filtered.map((movie) => <MovieCard key={movie.id} movie={movie} />)}</div>;
+    if (loading) {
+      return <MovieGridSkeleton count={10} />;
     }
+
+    if (error) {
+      return (
+        <div className="catalog-note">
+          <span>Could not load movies — {error}</span>
+          <button onClick={() => setRetry((v) => v + 1)}>Retry</button>
+        </div>
+      );
+    }
+
+    if (!filtered.length) {
+      return (
+        <EmptyState
+          icon={<Film />}
+          title="No films found"
+          text={
+            genre !== "All films" || language !== "All languages" || year !== "Any year"
+              ? "Try loosening the filters."
+              : "Nothing came back for that search."
+          }
+          action={
+            <button className="button button-quiet" onClick={() => {
+              setGenre("All films");
+              setLanguage("All languages");
+              setYear("Any year");
+              setQuery("");
+            }}>
+              Clear filters
+            </button>
+          }
+        />
+      );
+    }
+
     return (
-      <EmptyState
-        icon={<Film />}
-        title="No films found"
-        text="Try a different title or loosen up the filters."
-        action={
-          <button className="button button-quiet" onClick={() => { setGenre("All films"); setLanguage("All languages"); setYear("Any year"); setQuery(""); }}>
-            Clear filters
-          </button>
-        }
-      />
+      <div className="movie-grid">
+        {filtered.map((movie) => <MovieCard key={movie.id} movie={movie} />)}
+      </div>
     );
   };
 
@@ -140,12 +182,6 @@ export function DiscoverPage() {
       {render_heading()}
       {render_search()}
       {render_filters()}
-      {catalogError && (
-        <div className="catalog-note">
-          <span>Using the CineCircle shelf while the movie catalogue is unavailable.</span>
-          <button onClick={() => setCatalogRetry((v) => v + 1)}>Retry</button>
-        </div>
-      )}
       {!query && genre === "All films" && language === "All languages" && (
         <div className="discovery-callout">
           <div className="callout-symbol">✳</div>
@@ -161,7 +197,12 @@ export function DiscoverPage() {
           <h2>{query ? `Results for "${query}"` : "A little bit of everything"}</h2>
           <span>Curated from the films your circle can't stop talking about.</span>
         </div>
-        <button className="text-button" onClick={() => { setGenre("All films"); setLanguage("All languages"); setYear("Any year"); setQuery(""); }}>
+        <button className="text-button" onClick={() => {
+          setGenre("All films");
+          setLanguage("All languages");
+          setYear("Any year");
+          setQuery("");
+        }}>
           Reset filters <X size={13} />
         </button>
       </div>

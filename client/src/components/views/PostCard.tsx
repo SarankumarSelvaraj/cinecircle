@@ -19,7 +19,7 @@ type PostCardProps = {
 };
 
 export function PostCard({ post }: PostCardProps) {
-  const { toggleLike, addComment, editPost, deletePost, profile, postComments, loadComments } = useStore();
+  const { toggleLike, addComment, editPost, deletePost, profile, postComments, loadComments, findMovie } = useStore();
   const { catalogMovies } = useStore();
   const [showComments, setShowComments] = useState(false);
   const [comment, setComment] = useState("");
@@ -32,9 +32,7 @@ export function PostCard({ post }: PostCardProps) {
     setCommentCount(post.commentCount ?? post.comments);
   }, [post.commentCount, post.comments]);
 
-  const movie = post.movieId
-    ? catalogMovies.find((m) => m.id === post.movieId)
-    : undefined;
+  const movie = post.movieId ? (findMovie(post.movieId) ?? catalogMovies.find((m) => m.id === post.movieId)) : undefined;
 
   const visibleComments: IComment[] = postComments[post.id] ?? [];
   const isOwner = profile.handle === post.handle;

@@ -65,7 +65,9 @@ export function App() {
   const [profile, setProfile] = useLocalStorageState<IProfile>(KEYS.localStorage.profile, initialProfile);
   const [authUser, setAuthUser] = useState<IUser | null>(null);
   const [watchlistIds, setWatchlistIds] = useState<Record<string, string>>({});
-  const [catalogMovies, setCatalogMovies] = useState<IMovie[]>([]);
+  // Start catalog with the seed movies so every page has something to show immediately.
+  // Boot-time API fetch (below) will replace/expand this with real data.
+  const [catalogMovies, setCatalogMovies] = useState<IMovie[]>([...movies]);
   const [postComments, setPostComments] = useState<Record<string, IComment[]>>({
     p1: seedComments.filter((c) => c.postId === "p1"),
     p2: seedComments.filter((c) => c.postId === "p2"),
@@ -76,6 +78,48 @@ export function App() {
     setToastMessage(message);
     window.setTimeout(() => setToastMessage(""), 2500);
   };
+
+  // ── Shared catalog helpers ──────────────────────────────────────────────────
+  /**
+   * Merge new movies into catalogMovies, deduplicating by id.
+   * Pages call this after their own fetches so the whole app benefits.
+   */
+  const addMoviesToCatalog = (incoming: IMovie[]) => {
+    if (!incoming.length) return;
+    setCatalogMovies((prev) => {
+      const existingIds = new Set(prev.map((m) => m.id));
+      const novel = incoming.filter((m) => !existingIds.has(m.id));
+      return novel.length ? [...prev, ...novel] : prev;
+    });
+  };
+
+  // ── Boot-time movie catalog load ────────────────────────────────────────────
+  // Fetch popular + trending as soon as the app starts so every page has real
+  // movie data before any user interaction. Auth is not required.
+  useEffect(() => {
+    if (!apiConfigured) return;
+    let active = true;
+    Promise.all([
+      apiRequest<any[]>("/movies/popular").catch(() => []),
+      apiRequest<any[]>("/movies/trending").catch(() => []),
+    ]).then(([popular, trending]) => {
+      if (!active) return;
+      const fetched = [
+        ...(Array.isArray(popular) ? popular : []),
+        ...(Array.isArray(trending) ? trending : []),
+      ].map(transformApiMovie);
+      if (fetched.length) {
+        // Replace seeds entirely with real API movies once they arrive
+        setCatalogMovies((prev) => {
+          const existingIds = new Set(fetched.map((m) => m.id));
+          // Keep anything already added that isn't in the new batch (e.g. watchlist extras)
+          const extras = prev.filter((m) => !existingIds.has(m.id) && !movies.some((s) => s.id === m.id));
+          return [...fetched, ...extras];
+        });
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   const hydrateAccount = async (user: any) => {
     setAuthUser(user as IUser);
@@ -91,7 +135,7 @@ export function App() {
     setProfile(nextProfile);
 
     const toLocalMovieId = (providerMovieId: number) =>
-      movies.find((m) => m.tmdbId === providerMovieId)?.id ?? String(providerMovieId);
+      catalogMovies.find((m) => m.tmdbId === providerMovieId)?.id ?? String(providerMovieId);
 
     const [savedItems, savedReviews, savedPosts, savedFollowing] = await Promise.all([
       apiRequest<any[]>("/watchlist?limit=50").catch(() => []),
@@ -112,14 +156,14 @@ export function App() {
 
     const missingIds = [...new Set(
       savedItems.map((i: any) => i.providerMovieId).filter(
-        (id: number) => Number.isInteger(id) && id > 0 && !movies.some((m) => m.tmdbId === id)
+        (id: number) => Number.isInteger(id) && id > 0 && !catalogMovies.some((m) => m.tmdbId === id)
       )
     )].slice(0, 20) as number[];
 
     const extraMovies = await Promise.all(
       missingIds.map((id) => apiRequest<any>(`/movies/provider/${id}`).then(transformApiMovie).catch(() => null))
     );
-    setCatalogMovies(extraMovies.filter((m): m is IMovie => Boolean(m)));
+    addMoviesToCatalog(extraMovies.filter((m): m is IMovie => Boolean(m)));
 
     setReviews(savedReviews.map((item: any) => {
       const userInfo = item.userId as any;
@@ -192,7 +236,8 @@ export function App() {
   const signOut = async () => {
     try { await apiRequest("/auth/logout", { method: "POST" }); } finally {
       setAccessToken(null); setAuthUser(null); setWatchlistIds({});
-      setCatalogMovies([]); setWatchlist({}); setReviews([]); setPosts([]); setFollowing([]);
+      // Reset to seed movies on sign-out so the app still has content
+      setCatalogMovies([...movies]); setWatchlist({}); setReviews([]); setPosts([]); setFollowing([]);
     }
   };
 
@@ -205,6 +250,8 @@ export function App() {
     following,
     profile,
     authUser,
+    findMovie: (id: string) => catalogMovies.find((m) => m.id === id),
+    addMoviesToCatalog,
     toast,
     signIn,
     signUp,
@@ -212,10 +259,10 @@ export function App() {
 
     toggleWatchlist: (movieId, suppliedMovie) => {
       const wasSaved = Boolean(watchlist[movieId]);
-      const movie = suppliedMovie ?? movies.find((m) => m.id === movieId) ?? catalogMovies.find((m) => m.id === movieId);
+      const movie = suppliedMovie ?? catalogMovies.find((m) => m.id === movieId);
       const providerMovieId = movie?.tmdbId ?? Number(movieId);
-      if (movie && !movies.some((m) => m.id === movie.id)) {
-        setCatalogMovies((c) => c.some((m) => m.id === movie.id) ? c : [...c, movie]);
+      if (movie && !catalogMovies.some((m) => m.id === movie.id)) {
+        addMoviesToCatalog([movie]);
       }
       if (wasSaved) {
         const prev = watchlist[movieId];
@@ -239,7 +286,7 @@ export function App() {
     setWatched: (movieId, status, suppliedMovie) => {
       const prev = watchlist[movieId];
       setWatchlist((c) => ({ ...c, [movieId]: status }));
-      const movie = suppliedMovie ?? movies.find((m) => m.id === movieId) ?? catalogMovies.find((m) => m.id === movieId);
+      const movie = suppliedMovie ?? catalogMovies.find((m) => m.id === movieId);
       const providerMovieId = movie?.tmdbId ?? Number(movieId);
       if (authUser && Number.isInteger(providerMovieId) && providerMovieId > 0) {
         void apiRequest<{ _id: string }>("/watchlist", { method: "POST", body: JSON.stringify({ providerMovieId, status: status === "watched" ? "WATCHED" : "WANT_TO_WATCH" }) })
@@ -259,7 +306,7 @@ export function App() {
         createdAt: "Just now", updatedAt: "Just now",
       };
       setReviews((c) => [localReview, ...c]);
-      const movie = movies.find((m) => m.id === review.movieId) ?? catalogMovies.find((m) => m.id === review.movieId);
+      const movie = catalogMovies.find((m) => m.id === review.movieId);
       const providerMovieId = movie?.tmdbId ?? Number(review.movieId);
       if (authUser && Number.isInteger(providerMovieId) && providerMovieId > 0) {
         void apiRequest("/reviews", { method: "POST", body: JSON.stringify({ providerMovieId, rating: review.rating, title: (review as any).title, body: review.body, containsSpoilers: review.containsSpoilers }) })
@@ -311,7 +358,7 @@ export function App() {
     },
 
     addPost: (text, movieId) => {
-      const movie = movieId ? movies.find((m) => m.id === movieId) ?? catalogMovies.find((m) => m.id === movieId) : undefined;
+      const movie = movieId ? catalogMovies.find((m) => m.id === movieId) : undefined;
       const localPost: IPost = {
         _id: crypto.randomUUID(), id: crypto.randomUUID(),
         authorId: profile.handle, author: { username: profile.handle, displayName: profile.name },
