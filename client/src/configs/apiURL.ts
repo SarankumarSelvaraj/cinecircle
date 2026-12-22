@@ -62,4 +62,7 @@ export const END_POINT = {
   feed: {
     following: `${API_BASE_URL}/feed/following`,
   },
+  ai: {
+    chat: `${API_BASE_URL}/ai/chat`,
+  },
 } as const;

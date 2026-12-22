@@ -14,3 +14,4 @@ export * from "./EmptyState";
 export * from "./ReviewCard";
 export * from "./PostCard";
 export * from "./LanguageSuggestionsSection";
+export * from "./AiChat";

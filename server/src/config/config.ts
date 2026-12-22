@@ -33,6 +33,11 @@ const schema = Joi.object()
     // Socket
     SOCKET_DOMAIN: Joi.string().optional(),
 
+    // Groq AI
+    GROQ_API_KEY: Joi.string().optional().allow(""),
+    GROQ_BASE_URL: Joi.string().default("https://api.groq.com/openai/v1"),
+    GROQ_MODEL: Joi.string().default("openai/gpt-oss-20b"),
+
     // Optional services
     CLOUDINARY_CLOUD_NAME: Joi.string().optional().allow(""),
     CLOUDINARY_API_KEY: Joi.string().optional().allow(""),
@@ -68,6 +73,12 @@ export = {
   },
 
   socketDomain: value.SOCKET_DOMAIN,
+
+  groq: {
+    apiKey: value.GROQ_API_KEY as string | undefined,
+    baseUrl: value.GROQ_BASE_URL as string,
+    model: value.GROQ_MODEL as string,
+  },
 
   cloudinary: {
     cloudName: value.CLOUDINARY_CLOUD_NAME,
