@@ -13,7 +13,7 @@ import { ReviewCard } from "../../components/views/ReviewCard";
 import { EmptyState } from "../../components/views/EmptyState";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
-import { CSSProperties, FormEvent, useEffect, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkCheck, Film, MessageCircle, Plus, Send, Sparkles, Star, X } from "lucide-react";
 
@@ -21,6 +21,10 @@ export function MovieDetailsPage() {
   const { movieId = "" } = useParams();
   const { watchlist, toggleWatchlist, reviews, addReview, findMovie, addMoviesToCatalog } = useStore();
   const localMovie = findMovie(movieId);
+  // Capture localMovie in a ref so the effect can read it without re-running
+  // every time the catalog is updated (which would cause an infinite fetch loop).
+  const localMovieRef = useRef(localMovie);
+  localMovieRef.current = localMovie;
 
   const [reviewOpen, setReviewOpen] = useState(false);
   const [remoteMovie, setRemoteMovie] = useState<IMovie | null>(null);
@@ -35,12 +39,17 @@ export function MovieDetailsPage() {
     if (!apiConfigured) { setDetailLoading(false); return; }
 
     let active = true;
+    // Read the ref so changes to catalogMovies don't re-trigger this effect
+    // and cause an infinite fetch loop.
+    const snapshot = localMovieRef.current;
 
-    // Fetch movie detail if it's not in local seeds
-    if (!localMovie) {
-      const isValidId = /^tt\d+$/.test(movieId) || /^\d+$/.test(movieId);
-      if (!isValidId) { setDetailLoading(false); return; }
-      setDetailLoading(true);
+    // Always fetch full movie details from the API so we get complete data
+    // (genres, overview, director, runtime) even when a summary version
+    // already exists in the catalog from a list endpoint.
+    const isValidId = /^tt\d+$/.test(movieId) || /^\d+$/.test(movieId);
+    if (isValidId) {
+      // Only show the loading indicator when there is no catalog entry to show yet.
+      if (!snapshot) setDetailLoading(true);
       void apiRequest<any>(`/movies/provider/${movieId}`)
         .then((result) => {
           if (active) {
@@ -49,13 +58,15 @@ export function MovieDetailsPage() {
             addMoviesToCatalog([fetched]);
           }
         })
-        .catch(() => { if (active) setRemoteMovie(null); })
+        .catch(() => { /* silently fall back to localMovie if present */ })
         .finally(() => { if (active) setDetailLoading(false); });
+    } else if (!snapshot) {
+      setDetailLoading(false);
     }
 
     // Fetch reviews from API (using the OMDb imdbID or numeric TMDB id)
-    const resolvedId = localMovie
-      ? (localMovie.providerMovieId ?? localMovie.tmdbId ?? movieId)
+    const resolvedId = snapshot
+      ? (snapshot.providerMovieId ?? snapshot.tmdbId ?? movieId)
       : movieId;
     // For OMDB movies the providerMovieId is a string like "tt…"; skip numeric parse for those
     const numericId = /^tt/.test(String(resolvedId)) ? null : Number(resolvedId);
@@ -69,7 +80,7 @@ export function MovieDetailsPage() {
             return {
               _id: String(item._id), id: String(item._id),
               userId: { username: userInfo?.username ?? "", displayName },
-              movieId: String(localMovie?.id ?? movieId),
+              movieId: String(snapshot?.id ?? movieId),
               providerMovieId: Number(item.providerMovieId),
               rating: Number(item.rating),
               title: String(item.title ?? ""),
@@ -87,9 +98,10 @@ export function MovieDetailsPage() {
     }
 
     return () => { active = false; };
-  }, [movieId, localMovie, detailAttempt]);
+  }, [movieId, detailAttempt]);
 
-  const movie = localMovie ?? remoteMovie;
+  // Prefer the freshly-fetched full detail over a catalog summary entry.
+  const movie = remoteMovie ?? localMovie;
 
   if (!movie) {
     return detailLoading
