@@ -5,13 +5,14 @@
  * Copyright © 2025 CineCircle. All rights reserved.
  *************************************************/
 
-import express, { Request, Response } from "express";
+import express, { Response } from "express";
 import axios, { AxiosError } from "axios";
 import Joi from "joi";
 import config from "../../config/config";
 import { ApiError } from "../../utils/apiError";
-import { optionalAuth } from "../../middlewares/auth";
+import { auth, optionalAuth } from "../../middlewares/auth";
 import { AuthRequest } from "../../utils/apiInterface";
+import AiChatSessionModel, { MAX_MESSAGES } from "../../model/AiChatSessionModel";
 
 const route = express.Router();
 
@@ -92,6 +93,81 @@ function groqApiKey(): string {
   return config.groq.apiKey;
 }
 
+/** Persist a user+assistant exchange to the user's session document. */
+async function persistMessages(
+  userId: string,
+  userContent: string,
+  assistantContent: string,
+  movieContextTitle?: string
+) {
+  const newMessages = [
+    {
+      role: "user" as const,
+      content: userContent,
+      movieContextTitle: movieContextTitle ?? null,
+    },
+    {
+      role: "assistant" as const,
+      content: assistantContent,
+      movieContextTitle: null,
+    },
+  ];
+
+  await AiChatSessionModel.findOneAndUpdate(
+    { userId },
+    {
+      // Push the two new messages then trim the array to the last MAX_MESSAGES entries
+      $push: {
+        messages: {
+          $each: newMessages,
+          $slice: -MAX_MESSAGES,
+        },
+      },
+    },
+    { upsert: true, new: false }
+  );
+}
+
+// ─── GET /api/v1/ai/history ───────────────────────────────────────────────────
+
+route.get("/history", auth(), async (req: AuthRequest, res: Response, next: Function) => {
+  try {
+    const userId = req.user!._id;
+
+    const session = await AiChatSessionModel.findOne({ userId }).lean();
+
+    const messages = session?.messages ?? [];
+
+    return res.status(200).json({
+      success: true,
+      data: { messages },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── DELETE /api/v1/ai/history ────────────────────────────────────────────────
+
+route.delete("/history", auth(), async (req: AuthRequest, res: Response, next: Function) => {
+  try {
+    const userId = req.user!._id;
+
+    await AiChatSessionModel.findOneAndUpdate(
+      { userId },
+      { $set: { messages: [] } },
+      { upsert: false }
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ─── POST /api/v1/ai/chat ─────────────────────────────────────────────────────
 
 route.post("/chat", optionalAuth(), async (req: AuthRequest, res: Response, next: Function) => {
@@ -153,6 +229,13 @@ route.post("/chat", optionalAuth(), async (req: AuthRequest, res: Response, next
     const reply = groqResponse.data.choices?.[0]?.message?.content?.trim();
     if (!reply) {
       throw new ApiError(502, "The AI returned an empty response. Please try again.", true);
+    }
+
+    // Persist the exchange for authenticated users (fire-and-forget; never block the response)
+    if (req.user?._id) {
+      persistMessages(req.user._id, message, reply, movieContext?.title).catch(() => {
+        // Non-critical — log silently, don't fail the request
+      });
     }
 
     return res.status(200).json({
