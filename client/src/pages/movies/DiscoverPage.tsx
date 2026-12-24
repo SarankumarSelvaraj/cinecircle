@@ -11,7 +11,7 @@ import { Film, Search, SlidersHorizontal, X } from "lucide-react";
 import { MovieCard } from "../../components/views/MovieCard";
 import { EmptyState } from "../../components/views/EmptyState";
 import { IMovie } from "../../entities";
-import { genres, languages } from "../../utils/storeData";
+import { genres, languages, movies as fallbackMovies } from "../../utils/storeData";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
 import { useStore } from "../../hooks/useStore";
@@ -69,8 +69,11 @@ export function DiscoverPage() {
       })
       .catch((err: Error) => {
         if (!active) return;
-        setError(err.message);
-        setMovies([]);
+        // Fall back to curated movies so the page isn't empty when the API is unavailable
+        setMovies(fallbackMovies);
+        addMoviesToCatalog(fallbackMovies);
+        // Only show error when user is actively searching (no fallback for that)
+        if (debounced.trim()) setError(err.message);
       })
       .finally(() => { if (active) setLoading(false); });
 

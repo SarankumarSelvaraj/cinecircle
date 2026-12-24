@@ -7,6 +7,7 @@
 
 import { IMovie } from "../../entities";
 import { useStore } from "../../hooks/useStore";
+import { useAiContext } from "../../hooks/useAiContext";
 import { Poster } from "../../components/views/Poster";
 import { Rating } from "../../components/views/Rating";
 import { ReviewCard } from "../../components/views/ReviewCard";
@@ -20,6 +21,7 @@ import { ArrowLeft, BookmarkCheck, Film, MessageCircle, Plus, Send, Sparkles, St
 export function MovieDetailsPage() {
   const { movieId = "" } = useParams();
   const { watchlist, toggleWatchlist, reviews, addReview, findMovie, addMoviesToCatalog } = useStore();
+  const { setMovieContext } = useAiContext();
   const localMovie = findMovie(movieId);
   // Capture localMovie in a ref so the effect can read it without re-running
   // every time the catalog is updated (which would cause an infinite fetch loop).
@@ -102,6 +104,21 @@ export function MovieDetailsPage() {
 
   // Prefer the freshly-fetched full detail over a catalog summary entry.
   const movie = remoteMovie ?? localMovie;
+
+  // Prime the AI chat with this movie's context so the floating widget
+  // gives relevant answers while the user is on this page.
+  useEffect(() => {
+    if (movie) {
+      setMovieContext({
+        title: movie.title,
+        year: movie.year,
+        genres: movie.genres,
+        director: movie.director,
+        overview: movie.overview,
+      });
+    }
+    return () => { setMovieContext(null); };
+  }, [movie?.id]);
 
   if (!movie) {
     return detailLoading
