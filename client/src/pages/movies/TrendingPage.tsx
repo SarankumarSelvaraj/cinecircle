@@ -14,6 +14,7 @@ import { MovieCard } from "../../components/views/MovieCard";
 import { EmptyState } from "../../components/views/EmptyState";
 import { MovieGridSkeleton, TrendingFeatureSkeleton } from "../../components/views/MovieCardSkeleton";
 import { IMovie } from "../../entities";
+import { movies as fallbackMovies } from "../../utils/storeData";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
 import { useStore } from "../../hooks/useStore";
@@ -40,7 +41,13 @@ export function TrendingPage() {
         setMovies(mapped);
         addMoviesToCatalog(mapped);
       })
-      .catch((err: Error) => { if (active) setError(err.message); })
+      .catch(() => {
+        // Fall back to curated movies so the page isn't empty when the API is unavailable
+        if (active) {
+          setMovies(fallbackMovies);
+          addMoviesToCatalog(fallbackMovies);
+        }
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [retry]);

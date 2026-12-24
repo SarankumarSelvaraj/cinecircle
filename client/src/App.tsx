@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { StoreContext, StoreContextValue } from "./hooks/useStore";
+import { AiContext, AiMovieContext } from "./hooks/useAiContext";
 import { AppShell } from "./layouts/AppShell";
 import { IMovie, IReview, IPost, IComment, IProfile, IUser } from "./entities";
 import { movies, seedReviews, seedPosts, seedComments } from "./utils/storeData";
@@ -73,6 +74,7 @@ export function App() {
     p2: seedComments.filter((c) => c.postId === "p2"),
   });
   const [toastMessage, setToastMessage] = useState("");
+  const [aiMovieContext, setAiMovieContext] = useState<AiMovieContext | null>(null);
 
   const toast = (message: string) => {
     setToastMessage(message);
@@ -483,10 +485,12 @@ export function App() {
 
   return (
     <StoreContext.Provider value={store}>
-      <AppShell />
-      {toastMessage && (
-        <div className="toast" role="status">✓ {toastMessage}</div>
-      )}
+      <AiContext.Provider value={{ movieContext: aiMovieContext, setMovieContext: setAiMovieContext }}>
+        <AppShell />
+        {toastMessage && (
+          <div className="toast" role="status">✓ {toastMessage}</div>
+        )}
+      </AiContext.Provider>
     </StoreContext.Provider>
   );
 }

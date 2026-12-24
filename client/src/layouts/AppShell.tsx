@@ -12,7 +12,9 @@ import {
   Search, Settings2, Sparkles, TrendingUp, Users, ArrowRight, LogOut,
 } from "lucide-react";
 import { useStore } from "../hooks/useStore";
+import { useAiContext } from "../hooks/useAiContext";
 import { Avatar } from "../components/views/Avatar";
+import { AiChat } from "../components/views/AiChat";
 import { FeedPage } from "../pages/FeedPage";
 import { AuthPage } from "../pages/auth/AuthPage";
 import { DiscoverPage } from "../pages/movies/DiscoverPage";
@@ -47,6 +49,7 @@ export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { profile, watchlist, authUser, signOut } = useStore();
+  const { movieContext } = useAiContext();
   const [searchValue, setSearchValue] = useState("");
 
   // Routes that render without the shell chrome (sidebar, topbar, mobile nav)
@@ -233,6 +236,8 @@ export function AppShell() {
         </footer>
       </div>
       {render_mobile_nav()}
+      {/* AI Chat widget — floating, available on every page */}
+      <AiChat movieContext={movieContext ?? undefined} />
     </div>
   );
 }

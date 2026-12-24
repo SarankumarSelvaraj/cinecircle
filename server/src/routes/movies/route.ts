@@ -71,9 +71,32 @@ async function omdbGet<T>(params: Record<string, string | number>): Promise<T> {
             timeout: 8000,
             headers: { Accept: "application/json" },
         });
+        // OMDb returns HTTP 200 with { Response: "False", Error: "..." } for some errors
+        const data = response.data as any;
+        if (data?.Response === "False") {
+            const omdbError: string = data?.Error ?? "OMDb error";
+            if (omdbError.toLowerCase().includes("request limit")) {
+                throw new ApiError(503, "The movie data service has reached its daily request limit. Please try again tomorrow.", true);
+            }
+            if (omdbError.toLowerCase().includes("invalid api key")) {
+                throw new ApiError(503, "The movie data service is not configured. Contact the site administrator.", true);
+            }
+            // Movie not found — let caller handle
+            throw new ApiError(404, apiMessage[404], true);
+        }
         return response.data;
     } catch (err) {
-        const status = (err as AxiosError).response?.status;
+        if (err instanceof ApiError) throw err;
+        const axiosErr = err as AxiosError<any>;
+        const status = axiosErr.response?.status;
+        // OMDb sends HTTP 401 when the daily request quota is exceeded
+        if (status === 401) {
+            const bodyError: string = axiosErr.response?.data?.Error ?? "";
+            if (bodyError.toLowerCase().includes("request limit") || bodyError.toLowerCase().includes("invalid")) {
+                throw new ApiError(503, "The movie data service has reached its daily request limit. Please try again tomorrow.", true);
+            }
+            throw new ApiError(503, "The movie data service is unavailable. Please try again later.", true);
+        }
         throw new ApiError(
             status === 404 ? 404 : 502,
             status === 404 ? apiMessage[404] : apiMessage.externalApiError,
@@ -195,32 +218,59 @@ const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
     Malayalam: "ml", Korean: "ko", Japanese: "ja", French: "fr",
 };
 
-// Search OMDB by keyword — grabs the first (best-match) result by its IMDb ID,
-// then fetches full detail for it. This ensures we get the specific famous film
-// matching the keyword rather than obscure variations.
-async function fetchByKeyword(keyword: string): Promise<ReturnType<typeof normalizeDetail> | null> {
-    const searchData = await omdbGet<OmdbSearchResponse>({ s: keyword, type: "movie" }).catch(() => null);
-    if (!searchData || searchData.Response === "False" || !searchData.Search?.length) return null;
+// ─── In-memory cache ─────────────────────────────────────────────────────────
+// Avoids hitting OMDb on every page load. TTL is 10 minutes.
 
-    const topResult = searchData.Search[0];
-    const detail = await omdbGet<OmdbMovieDetail>({ i: topResult.imdbID, plot: "short" }).catch(() => null);
-    if (!detail || detail.Response === "False" || detail.Type !== "movie") return null;
+interface CacheEntry<T> {
+    data: T;
+    expiresAt: number;
+}
 
-    return normalizeDetail(detail);
+const listCache = new Map<string, CacheEntry<ReturnType<typeof normalizeSearchItem>[]>>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function getCached(key: string): ReturnType<typeof normalizeSearchItem>[] | null {
+    const entry = listCache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) { listCache.delete(key); return null; }
+    return entry.data;
+}
+
+function setCache(key: string, data: ReturnType<typeof normalizeSearchItem>[]): void {
+    listCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+// ─── Keyword fetch helpers ────────────────────────────────────────────────────
+// Use ONLY the search endpoint (1 call per keyword instead of 2).
+// The search result gives us enough data for a movie card: title, year, poster.
+
+async function fetchByKeyword(keyword: string): Promise<ReturnType<typeof normalizeSearchItem> | null> {
+    let searchData: OmdbSearchResponse;
+    try {
+        searchData = await omdbGet<OmdbSearchResponse>({ s: keyword, type: "movie" });
+    } catch (err) {
+        // Re-throw hard errors (rate limit, invalid key, service unavailable) so they propagate to the route
+        if (err instanceof ApiError && err.statusCode >= 500) throw err;
+        // Soft errors (404 "not found for this keyword") → skip this keyword
+        return null;
+    }
+    if (!searchData.Search?.length) return null;
+    const top = searchData.Search[0];
+    if (top.Type !== "movie") return null;
+    return normalizeSearchItem(top);
 }
 
 // Fetch N distinct movies by picking random keywords from the pool.
-// Retries with different keywords if a fetch fails or returns a duplicate.
 async function fetchMoviesFromKeywords(
     pool: string[],
     count: number
-): Promise<ReturnType<typeof normalizeDetail>[]> {
+): Promise<ReturnType<typeof normalizeSearchItem>[]> {
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     const seen = new Set<string>();
-    const results: ReturnType<typeof normalizeDetail>[] = [];
+    const results: ReturnType<typeof normalizeSearchItem>[] = [];
 
-    // Fetch in parallel batches of 5 to stay within OMDB rate limits
-    const batchSize = 5;
+    // Fetch in sequential batches of 3 to respect OMDb rate limits
+    const batchSize = 3;
     for (let i = 0; i < shuffled.length && results.length < count; i += batchSize) {
         const batch = shuffled.slice(i, i + batchSize);
         const fetched = await Promise.all(batch.map((kw) => fetchByKeyword(kw)));
@@ -268,14 +318,19 @@ route.get("/search", async (req: Request, res: Response, next: Function) => {
         const params: Record<string, string | number> = { s: q, page, type };
         if (year) params.y = year;
 
-        const data = await omdbGet<OmdbSearchResponse>(params);
-
-        if (data.Response === "False") {
-            return res.status(200).json({
-                success: true,
-                data: [],
-                meta: { page, totalResults: 0, totalPages: 0, hasMore: false },
-            });
+        let data: OmdbSearchResponse;
+        try {
+            data = await omdbGet<OmdbSearchResponse>(params);
+        } catch (err) {
+            // 404 from omdbGet means "no results found" for a search — return empty
+            if (err instanceof ApiError && err.statusCode === 404) {
+                return res.status(200).json({
+                    success: true,
+                    data: [],
+                    meta: { page, totalResults: 0, totalPages: 0, hasMore: false },
+                });
+            }
+            throw err;
         }
 
         const totalResults = parseInt(data.totalResults ?? "0", 10);
@@ -294,11 +349,14 @@ route.get("/search", async (req: Request, res: Response, next: Function) => {
 /**
  * GET /api/v1/movies/popular
  * Returns movies fetched via randomly selected well-known film title keywords.
- * Each request picks a different subset → different movies every time.
+ * Cached for 10 minutes to conserve OMDb daily quota.
  */
 route.get("/popular", async (_req: Request, res: Response, next: Function) => {
     try {
+        const cached = getCached("popular");
+        if (cached) return res.status(200).json({ success: true, data: cached });
         const movies = await fetchMoviesFromKeywords(POPULAR_KEYWORDS, 10);
+        setCache("popular", movies);
         return res.status(200).json({ success: true, data: movies });
     } catch (err) {
         next(err);
@@ -308,11 +366,14 @@ route.get("/popular", async (_req: Request, res: Response, next: Function) => {
 /**
  * GET /api/v1/movies/trending
  * Returns movies from recent/trending film keywords.
- * Each request picks a different subset → genuinely varied results.
+ * Cached for 10 minutes to conserve OMDb daily quota.
  */
 route.get("/trending", async (_req: Request, res: Response, next: Function) => {
     try {
+        const cached = getCached("trending");
+        if (cached) return res.status(200).json({ success: true, data: cached });
         const movies = await fetchMoviesFromKeywords(TRENDING_KEYWORDS, 10);
+        setCache("trending", movies);
         return res.status(200).json({ success: true, data: movies });
     } catch (err) {
         next(err);
@@ -322,6 +383,7 @@ route.get("/trending", async (_req: Request, res: Response, next: Function) => {
 /**
  * GET /api/v1/movies/by-language?languages=Tamil,Korean&limit=8
  * Returns movies fetched using language-specific film title keywords.
+ * Cached per language set for 10 minutes.
  */
 route.get("/by-language", async (req: Request, res: Response, next: Function) => {
     try {
@@ -343,13 +405,17 @@ route.get("/by-language", async (req: Request, res: Response, next: Function) =>
             return res.status(200).json({ success: true, data: [] });
         }
 
+        const cacheKey = `by-language:${codes.sort().join(",")}:${limit}`;
+        const cached = getCached(cacheKey);
+        if (cached) return res.status(200).json({ success: true, data: cached });
+
         const perLanguage = Math.ceil(limit / codes.length);
         const batches = await Promise.all(
             codes.map((code) => fetchMoviesFromKeywords(LANGUAGE_KEYWORDS[code], perLanguage).catch(() => []))
         );
 
         // Interleave so each language gets fair representation
-        const interleaved: ReturnType<typeof normalizeDetail>[] = [];
+        const interleaved: ReturnType<typeof normalizeSearchItem>[] = [];
         const maxLen = Math.max(...batches.map((b) => b.length));
         for (let i = 0; i < maxLen && interleaved.length < limit; i++) {
             for (const batch of batches) {
@@ -367,6 +433,7 @@ route.get("/by-language", async (req: Request, res: Response, next: Function) =>
             return true;
         });
 
+        setCache(cacheKey, unique);
         return res.status(200).json({ success: true, data: unique });
     } catch (err) {
         next(err);
@@ -385,10 +452,6 @@ route.get("/provider/:imdbId", async (req: Request, res: Response, next: Functio
         }
 
         const data = await omdbGet<OmdbMovieDetail>({ i: value.imdbId, plot: "full" });
-
-        if (data.Response === "False") {
-            return next(new ApiError(404, apiMessage[404], true));
-        }
 
         return res.status(200).json({ success: true, data: normalizeDetail(data) });
     } catch (err) {

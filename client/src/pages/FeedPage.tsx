@@ -16,6 +16,7 @@ import { Rating } from "../components/views/Rating";
 import { EmptyState } from "../components/views/EmptyState";
 import { SpotlightSkeleton } from "../components/views/MovieCardSkeleton";
 import { IMovie } from "../entities";
+import { movies as fallbackMovies } from "../utils/storeData";
 import { apiConfigured, apiRequest } from "../api";
 import { transformApiMovie } from "../utils/helpers";
 
@@ -29,14 +30,18 @@ export function FeedPage() {
   const [spotlightLoading, setSpotlightLoading] = useState(true);
 
   useEffect(() => {
-    if (!apiConfigured) { setSpotlightLoading(false); return; }
+    if (!apiConfigured) { setSpotlightLoading(false); setSpotlightMovies(fallbackMovies.slice(0, 4)); addMoviesToCatalog(fallbackMovies.slice(0, 4)); return; }
     apiRequest<any[]>("/movies/popular")
       .then((items) => {
         const mapped = (Array.isArray(items) ? items : []).slice(0, 4).map(transformApiMovie);
         setSpotlightMovies(mapped);
         addMoviesToCatalog(mapped);
       })
-      .catch(() => { /* silent — aside is non-critical */ })
+      .catch(() => {
+        // Fall back to curated movies so the spotlight isn't empty
+        setSpotlightMovies(fallbackMovies.slice(0, 4));
+        addMoviesToCatalog(fallbackMovies.slice(0, 4));
+      })
       .finally(() => setSpotlightLoading(false));
   }, []);
 
