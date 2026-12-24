@@ -17,6 +17,8 @@ const route = express.Router();
 route.post(END_POINT.auth.register, validateSchema(schema.register), controller.register);
 route.post(END_POINT.auth.login, validateSchema(schema.login), controller.login);
 route.post(END_POINT.auth.refresh, validateSchema(schema.refresh), controller.refresh);
+route.post(END_POINT.auth.forgotPassword, validateSchema(schema.forgotPassword), controller.forgotPassword);
+route.post(END_POINT.auth.resetPassword, validateSchema(schema.resetPassword), controller.resetPassword);
 
 // Protected routes
 route.get(END_POINT.auth.me, auth(), controller.me);

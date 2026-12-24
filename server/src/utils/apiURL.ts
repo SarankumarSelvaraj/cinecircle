@@ -14,6 +14,8 @@ export const END_POINT = {
     refresh: "/refresh",
     me: "/me",
     changePassword: "/change-password",
+    forgotPassword: "/forgot-password",
+    resetPassword: "/reset-password",
   },
 
   // Users
@@ -87,6 +89,8 @@ export const IGNORED_TOKEN_END_POINT = [
   "/api/v1/auth/register",
   "/api/v1/auth/login",
   "/api/v1/auth/refresh",
+  "/api/v1/auth/forgot-password",
+  "/api/v1/auth/reset-password",
   "/health",
   "/api/v1/openapi.json",
 ];

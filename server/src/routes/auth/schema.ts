@@ -42,9 +42,25 @@ const changePassword = {
   }),
 };
 
+const forgotPassword = {
+  body: Joi.object().keys({
+    email: Joi.string().email().optional(),
+    emailId: Joi.string().email().optional(),
+  }),
+};
+
+const resetPassword = {
+  body: Joi.object().keys({
+    token: Joi.string().required(),
+    newPassword: Joi.string().min(8).max(128).required(),
+  }),
+};
+
 export = {
   register,
   login,
   refresh,
   changePassword,
+  forgotPassword,
+  resetPassword,
 };

@@ -7,12 +7,14 @@
 
 import { Request, Response } from "express";
 import httpStatus from "http-status";
+import crypto from "crypto";
 import service from "./service";
 import { apiMessage } from "../../utils/apiMessage";
 import { onSend_CatchResponse, onSend_SuccessResponse, onSend_ErrorResponse } from "../../utils/helper";
-import { onGenerate_AuthTokens, onVerify_Token, onRevoke_Tokens, onRefresh_AccessToken } from "../../utils/apiToken";
+import { onGenerate_AuthTokens, onRevoke_Tokens, onRefresh_AccessToken } from "../../utils/apiToken";
 import { AuthRequest } from "../../utils/apiInterface";
 import config from "../../config/config";
+import { sendPasswordResetEmail } from "../../utils/mailer";
 
 /** Cookie name used for the refresh token */
 const REFRESH_COOKIE = "cinecircle_refresh";
@@ -205,6 +207,69 @@ const changePassword = async (req: AuthRequest, res: Response) => {
   }
 };
 
+const forgotPassword = async (req: Request, res: Response) => {
+  try {
+    const emailId = resolveEmail(req.body);
+    if (!emailId) {
+      return onSend_ErrorResponse(res, httpStatus.BAD_REQUEST, "Email is required.");
+    }
+
+    // Always return the same message regardless of whether the email exists
+    // to avoid leaking which addresses are registered.
+    const user = await service.getByEmailId(emailId);
+    if (!user) {
+      return onSend_SuccessResponse(res, null, apiMessage.passwordResetSent);
+    }
+
+    // Generate a secure random token and store its SHA-256 hash
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    await service.setResetToken(emailId, tokenHash, expiresAt);
+
+    // Deep link that opens the ResetPassword screen in the mobile app
+    const resetLink = `cinecircle://reset-password?token=${rawToken}`;
+
+    try {
+      await sendPasswordResetEmail(emailId, user.displayName, resetLink);
+    } catch (mailError: any) {
+      // Log the mail failure but don't expose it to the client —
+      // the token is saved so we can still respond with success.
+      console.error("[forgotPassword] Failed to send reset email:", mailError?.message ?? mailError);
+    }
+
+    return onSend_SuccessResponse(res, null, apiMessage.passwordResetSent);
+  } catch (error) {
+    onSend_CatchResponse(res, error);
+  }
+};
+
+const resetPassword = async (req: Request, res: Response) => {
+  try {
+    const { token, newPassword } = req.body;
+    if (!token || !newPassword) {
+      return onSend_ErrorResponse(res, httpStatus.BAD_REQUEST, apiMessage.invalidInput);
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await service.getByResetToken(tokenHash);
+
+    if (!user) {
+      return onSend_ErrorResponse(res, httpStatus.BAD_REQUEST, apiMessage.passwordResetTokenInvalid);
+    }
+
+    await service.updatePassword(user._id.toString(), newPassword);
+    await service.clearResetToken(user._id.toString());
+    // Revoke all active sessions so old tokens can't be used
+    await onRevoke_Tokens(user.emailId);
+
+    return onSend_SuccessResponse(res, null, apiMessage.passwordResetSuccess);
+  } catch (error) {
+    onSend_CatchResponse(res, error);
+  }
+};
+
 export = {
   register,
   login,
@@ -212,4 +277,6 @@ export = {
   refresh,
   logout,
   changePassword,
+  forgotPassword,
+  resetPassword,
 };

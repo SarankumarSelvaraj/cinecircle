@@ -37,6 +37,13 @@ const schema = Joi.object()
     CLOUDINARY_CLOUD_NAME: Joi.string().optional().allow(""),
     CLOUDINARY_API_KEY: Joi.string().optional().allow(""),
     CLOUDINARY_API_SECRET: Joi.string().optional().allow(""),
+
+    // Mail — Resend HTTP API (no SMTP, works on any network)
+    RESEND_API_KEY: Joi.string().optional().allow(""),
+    MAIL_FROM: Joi.string().optional().allow(""),
+    // Dev-only: redirect all outbound emails to this address (Resend sandbox restriction)
+    RESEND_DEV_TO: Joi.string().optional().allow(""),
+    APP_BASE_URL: Joi.string().default("http://localhost:5000"),
   })
   .unknown();
 
@@ -74,4 +81,12 @@ export = {
     apiKey: value.CLOUDINARY_API_KEY,
     apiSecret: value.CLOUDINARY_API_SECRET,
   },
+
+  mail: {
+    resendApiKey: value.RESEND_API_KEY as string | undefined,
+    from: (value.MAIL_FROM || "CineCircle <onboarding@resend.dev>") as string,
+    devTo: value.RESEND_DEV_TO as string | undefined,
+  },
+
+  appBaseUrl: value.APP_BASE_URL as string,
 };

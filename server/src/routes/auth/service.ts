@@ -56,6 +56,31 @@ const updateById = async (_id: string, updateData: any) => {
   return data ? data.toObject() : null;
 };
 
+const setResetToken = async (emailId: string, tokenHash: string, expiresAt: Date) => {
+  return await UserModel.findOneAndUpdate(
+    { emailId: emailId.toLowerCase() },
+    { $set: { passwordResetToken: tokenHash, passwordResetExpiresAt: expiresAt } },
+    { new: true }
+  ).lean();
+};
+
+const getByResetToken = async (tokenHash: string) => {
+  return await UserModel.findOne({
+    passwordResetToken: tokenHash,
+    passwordResetExpiresAt: { $gt: new Date() },
+  })
+    .select("+passwordResetToken +passwordResetExpiresAt")
+    .lean();
+};
+
+const clearResetToken = async (_id: string) => {
+  return await UserModel.findByIdAndUpdate(
+    _id,
+    { $set: { passwordResetToken: null, passwordResetExpiresAt: null } },
+    { new: true }
+  ).lean();
+};
+
 export = {
   create,
   getByEmailId,
@@ -64,4 +89,7 @@ export = {
   verifyPassword,
   updatePassword,
   updateById,
+  setResetToken,
+  getByResetToken,
+  clearResetToken,
 };
