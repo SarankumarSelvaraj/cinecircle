@@ -12,32 +12,48 @@ import { Poster } from "../../components/views/Poster";
 import { Rating } from "../../components/views/Rating";
 import { MovieCard } from "../../components/views/MovieCard";
 import { EmptyState } from "../../components/views/EmptyState";
+import { MovieGridSkeleton, TrendingFeatureSkeleton } from "../../components/views/MovieCardSkeleton";
 import { IMovie } from "../../entities";
+import { movies as fallbackMovies } from "../../utils/storeData";
 import { apiConfigured, apiRequest } from "../../api";
 import { transformApiMovie } from "../../utils/helpers";
+import { useStore } from "../../hooks/useStore";
 
 export function TrendingPage() {
-  const [trendingMovies, setTrendingMovies] = useState<IMovie[]>([]);
-  const [loading, setLoading] = useState(false);
+  const { addMoviesToCatalog } = useStore();
+  const [movies, setMovies] = useState<IMovie[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!apiConfigured) return;
+    if (!apiConfigured) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     setLoading(true);
     setError("");
-    void apiRequest<any[]>("/movies/trending")
+    apiRequest<any[]>("/movies/trending")
       .then((items) => {
-        if (active) setTrendingMovies((Array.isArray(items) ? items : []).map(transformApiMovie));
+        if (!active) return;
+        const mapped = (Array.isArray(items) ? items : []).map(transformApiMovie);
+        setMovies(mapped);
+        addMoviesToCatalog(mapped);
       })
-      .catch((err: Error) => { if (active) setError(err.message); })
+      .catch(() => {
+        // Fall back to curated movies so the page isn't empty when the API is unavailable
+        if (active) {
+          setMovies(fallbackMovies);
+          addMoviesToCatalog(fallbackMovies);
+        }
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [retry]);
 
-  const featured = trendingMovies[0];
-  const rest = trendingMovies.slice(1, 9);
+  const featured = movies[0] ?? null;
+  const rest = movies.slice(1);
 
   const render_heading = () => (
     <div className="page-heading">
@@ -79,26 +95,7 @@ export function TrendingPage() {
   };
 
   const render_grid = () => {
-    if (loading) {
-      return <div className="profile-loading" role="status">Loading trending films…</div>;
-    }
-    if (error) {
-      return (
-        <div className="catalog-note">
-          <span>Could not load trending films.</span>
-          <button onClick={() => setRetry((v) => v + 1)}>Retry</button>
-        </div>
-      );
-    }
-    if (!rest.length) {
-      return (
-        <EmptyState
-          icon={<Film />}
-          title="Nothing trending yet"
-          text="Check back soon for films your circle is talking about."
-        />
-      );
-    }
+    if (!rest.length) return null;
     return (
       <>
         <div className="section-heading">
@@ -111,9 +108,7 @@ export function TrendingPage() {
           </span>
         </div>
         <div className="movie-grid">
-          {rest.map((movie) => (
-            <MovieCard key={movie.id} movie={movie} />
-          ))}
+          {rest.map((movie) => <MovieCard key={movie.id} movie={movie} />)}
         </div>
       </>
     );
@@ -122,8 +117,35 @@ export function TrendingPage() {
   return (
     <div className="page-content">
       {render_heading()}
-      {render_feature()}
-      {render_grid()}
+
+      {loading && (
+        <>
+          <TrendingFeatureSkeleton />
+          <MovieGridSkeleton count={8} />
+        </>
+      )}
+
+      {!loading && error && (
+        <div className="catalog-note">
+          <span>Could not load trending films — {error}</span>
+          <button onClick={() => setRetry((v) => v + 1)}>Retry</button>
+        </div>
+      )}
+
+      {!loading && !error && !movies.length && (
+        <EmptyState
+          icon={<Film />}
+          title="Nothing trending yet"
+          text="Check back soon for films your circle is talking about."
+        />
+      )}
+
+      {!loading && !error && movies.length > 0 && (
+        <>
+          {render_feature()}
+          {render_grid()}
+        </>
+      )}
     </div>
   );
 }

@@ -71,9 +71,32 @@ async function omdbGet<T>(params: Record<string, string | number>): Promise<T> {
             timeout: 8000,
             headers: { Accept: "application/json" },
         });
+        // OMDb returns HTTP 200 with { Response: "False", Error: "..." } for some errors
+        const data = response.data as any;
+        if (data?.Response === "False") {
+            const omdbError: string = data?.Error ?? "OMDb error";
+            if (omdbError.toLowerCase().includes("request limit")) {
+                throw new ApiError(503, "The movie data service has reached its daily request limit. Please try again tomorrow.", true);
+            }
+            if (omdbError.toLowerCase().includes("invalid api key")) {
+                throw new ApiError(503, "The movie data service is not configured. Contact the site administrator.", true);
+            }
+            // Movie not found — let caller handle
+            throw new ApiError(404, apiMessage[404], true);
+        }
         return response.data;
     } catch (err) {
-        const status = (err as AxiosError).response?.status;
+        if (err instanceof ApiError) throw err;
+        const axiosErr = err as AxiosError<any>;
+        const status = axiosErr.response?.status;
+        // OMDb sends HTTP 401 when the daily request quota is exceeded
+        if (status === 401) {
+            const bodyError: string = axiosErr.response?.data?.Error ?? "";
+            if (bodyError.toLowerCase().includes("request limit") || bodyError.toLowerCase().includes("invalid")) {
+                throw new ApiError(503, "The movie data service has reached its daily request limit. Please try again tomorrow.", true);
+            }
+            throw new ApiError(503, "The movie data service is unavailable. Please try again later.", true);
+        }
         throw new ApiError(
             status === 404 ? 404 : 502,
             status === 404 ? apiMessage[404] : apiMessage.externalApiError,
@@ -139,6 +162,129 @@ function normalizeDetail(movie: OmdbMovieDetail) {
     };
 }
 
+// ─── Dynamic keyword pools ────────────────────────────────────────────────────
+// Using well-known film titles as search terms gets OMDB to return the actual
+// famous movie plus page-varied related titles. Rotating across a large pool
+// gives genuinely different results on every request.
+
+const POPULAR_KEYWORDS = [
+    // Classics & all-time greats
+    "Schindler", "Godfather", "Shawshank", "Inception", "Interstellar",
+    "Goodfellas", "Parasite", "Forrest Gump", "Gladiator", "Braveheart",
+    "Pulp Fiction", "Fight Club", "The Matrix", "Whiplash", "Spotlight",
+    "No Country", "There Will Be Blood", "Silence of the Lambs",
+    "Blade Runner", "Apocalypse Now", "Chinatown", "Raging Bull",
+    "12 Angry Men", "Lawrence of Arabia", "The Departed",
+    // Recent acclaimed
+    "Everything Everywhere", "CODA", "Belfast", "Nomadland", "Mank",
+    "1917", "Joker", "Green Book", "Moonlight", "La La Land",
+    "The Revenant", "Birdman", "Gravity", "Argo", "The Artist",
+    "Arrival", "Mad Max Fury", "Ex Machina", "Get Out", "Hereditary",
+];
+
+const TRENDING_KEYWORDS = [
+    // 2023–2024 widely discussed films
+    "Oppenheimer", "Barbie", "Past Lives", "Poor Things", "Killers of the Flower",
+    "The Zone of Interest", "American Fiction", "Saltburn", "Priscilla",
+    "May December", "Ferrari", "Napoleon", "Maestro", "Nyad",
+    "Asteroid City", "Mission Impossible Dead", "Indiana Jones Dial",
+    "Guardians Galaxy", "Ant-Man Quantumania", "The Flash 2023",
+    "Spider-Man Across", "John Wick Chapter 4", "Fast X",
+    "Creed III", "M3GAN", "Knock at the Cabin", "Air 2023",
+    "Cocaine Bear", "Dungeons Dragons", "Renfield 2023",
+];
+
+const LANGUAGE_KEYWORDS: Record<string, string[]> = {
+    ta: ["Vikram", "Vada Chennai", "Kaithi", "Ponniyin Selvan", "Soorarai Pottru",
+        "96 Tamil", "Asuran", "Karnan", "Super Deluxe", "Pariyerum Perumal"],
+    te: ["RRR Telugu", "Baahubali", "Pushpa", "Arjun Reddy", "Ala Vaikunthapurramuloo",
+        "Uppena", "Shyam Singha Roy", "Bheemla Nayak", "Dasara Telugu", "Hanu-Man"],
+    hi: ["Dangal", "3 Idiots", "Andhadhun", "Drishyam Hindi", "Queen Hindi",
+        "Article 15", "Tumbbad", "Stree Hindi", "Piku", "Masaan"],
+    ml: ["Drishyam", "Kumbalangi Nights", "Jallikattu", "The Great Indian Kitchen",
+        "Joji", "Malik", "Minnal Murali", "Home Malayalam", "Sara's", "Halal Love"],
+    ko: ["Parasite", "Oldboy", "Train to Busan", "Burning Korean", "The Wailing",
+        "Memories of Murder", "A Taxi Driver", "The Handmaiden", "Extreme Job", "Escape from Mogadishu"],
+    ja: ["Spirited Away", "Your Name", "Princess Mononoke", "Shoplifters", "Drive My Car",
+        "Hirokazu Koreeda", "Rashomon", "Seven Samurai", "Akira film", "Grave of the Fireflies"],
+    fr: ["Amelie French", "The Artist French", "Blue is the Warmest", "Cache film",
+        "A Prophet", "Intouchables", "La Haine", "Raw French", "Portrait Lady on Fire", "Mustang French"],
+    en: ["Nolan film", "Spielberg film", "Coen Brothers", "Ridley Scott film",
+        "Denis Villeneuve", "Christopher Nolan", "Scorsese film", "David Fincher"],
+};
+
+const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
+    English: "en", Tamil: "ta", Telugu: "te", Hindi: "hi",
+    Malayalam: "ml", Korean: "ko", Japanese: "ja", French: "fr",
+};
+
+// ─── In-memory cache ─────────────────────────────────────────────────────────
+// Avoids hitting OMDb on every page load. TTL is 10 minutes.
+
+interface CacheEntry<T> {
+    data: T;
+    expiresAt: number;
+}
+
+const listCache = new Map<string, CacheEntry<ReturnType<typeof normalizeSearchItem>[]>>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function getCached(key: string): ReturnType<typeof normalizeSearchItem>[] | null {
+    const entry = listCache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) { listCache.delete(key); return null; }
+    return entry.data;
+}
+
+function setCache(key: string, data: ReturnType<typeof normalizeSearchItem>[]): void {
+    listCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+// ─── Keyword fetch helpers ────────────────────────────────────────────────────
+// Use ONLY the search endpoint (1 call per keyword instead of 2).
+// The search result gives us enough data for a movie card: title, year, poster.
+
+async function fetchByKeyword(keyword: string): Promise<ReturnType<typeof normalizeSearchItem> | null> {
+    let searchData: OmdbSearchResponse;
+    try {
+        searchData = await omdbGet<OmdbSearchResponse>({ s: keyword, type: "movie" });
+    } catch (err) {
+        // Re-throw hard errors (rate limit, invalid key, service unavailable) so they propagate to the route
+        if (err instanceof ApiError && err.statusCode >= 500) throw err;
+        // Soft errors (404 "not found for this keyword") → skip this keyword
+        return null;
+    }
+    if (!searchData.Search?.length) return null;
+    const top = searchData.Search[0];
+    if (top.Type !== "movie") return null;
+    return normalizeSearchItem(top);
+}
+
+// Fetch N distinct movies by picking random keywords from the pool.
+async function fetchMoviesFromKeywords(
+    pool: string[],
+    count: number
+): Promise<ReturnType<typeof normalizeSearchItem>[]> {
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    const seen = new Set<string>();
+    const results: ReturnType<typeof normalizeSearchItem>[] = [];
+
+    // Fetch in sequential batches of 3 to respect OMDb rate limits
+    const batchSize = 3;
+    for (let i = 0; i < shuffled.length && results.length < count; i += batchSize) {
+        const batch = shuffled.slice(i, i + batchSize);
+        const fetched = await Promise.all(batch.map((kw) => fetchByKeyword(kw)));
+        for (const movie of fetched) {
+            if (movie && !seen.has(movie.providerMovieId) && results.length < count) {
+                seen.add(movie.providerMovieId);
+                results.push(movie);
+            }
+        }
+    }
+
+    return results;
+}
+
 // ─── Validation schemas ───────────────────────────────────────────────────────
 
 const searchSchema = Joi.object({
@@ -172,14 +318,19 @@ route.get("/search", async (req: Request, res: Response, next: Function) => {
         const params: Record<string, string | number> = { s: q, page, type };
         if (year) params.y = year;
 
-        const data = await omdbGet<OmdbSearchResponse>(params);
-
-        if (data.Response === "False") {
-            return res.status(200).json({
-                success: true,
-                data: [],
-                meta: { page, totalResults: 0, totalPages: 0, hasMore: false },
-            });
+        let data: OmdbSearchResponse;
+        try {
+            data = await omdbGet<OmdbSearchResponse>(params);
+        } catch (err) {
+            // 404 from omdbGet means "no results found" for a search — return empty
+            if (err instanceof ApiError && err.statusCode === 404) {
+                return res.status(200).json({
+                    success: true,
+                    data: [],
+                    meta: { page, totalResults: 0, totalPages: 0, hasMore: false },
+                });
+            }
+            throw err;
         }
 
         const totalResults = parseInt(data.totalResults ?? "0", 10);
@@ -197,33 +348,15 @@ route.get("/search", async (req: Request, res: Response, next: Function) => {
 
 /**
  * GET /api/v1/movies/popular
- * Returns a curated list of well-known titles as a "popular" fallback.
- * OMDb does not have a native popular/trending endpoint, so we fetch a fixed
- * set of classic and recent titles. Replace IMDb IDs as needed.
+ * Returns movies fetched via randomly selected well-known film title keywords.
+ * Cached for 10 minutes to conserve OMDb daily quota.
  */
 route.get("/popular", async (_req: Request, res: Response, next: Function) => {
     try {
-        const popularImdbIds = [
-            "tt0111161", // The Shawshank Redemption
-            "tt0068646", // The Godfather
-            "tt0468569", // The Dark Knight
-            "tt0071562", // The Godfather Part II
-            "tt0050083", // 12 Angry Men
-            "tt0108052", // Schindler's List
-            "tt0167260", // The Lord of the Rings: The Return of the King
-            "tt0110912", // Pulp Fiction
-            "tt0120737", // The Lord of the Rings: The Fellowship of the Ring
-            "tt0060196", // The Good, the Bad and the Ugly
-        ];
-
-        const results = await Promise.allSettled(
-            popularImdbIds.map((id) => omdbGet<OmdbMovieDetail>({ i: id, plot: "short" })),
-        );
-
-        const movies = results
-            .filter((r): r is PromiseFulfilledResult<OmdbMovieDetail> => r.status === "fulfilled" && r.value.Response === "True")
-            .map((r) => normalizeDetail(r.value));
-
+        const cached = getCached("popular");
+        if (cached) return res.status(200).json({ success: true, data: cached });
+        const movies = await fetchMoviesFromKeywords(POPULAR_KEYWORDS, 10);
+        setCache("popular", movies);
         return res.status(200).json({ success: true, data: movies });
     } catch (err) {
         next(err);
@@ -232,33 +365,76 @@ route.get("/popular", async (_req: Request, res: Response, next: Function) => {
 
 /**
  * GET /api/v1/movies/trending
- * Returns a curated set of recent and widely discussed films as "trending".
- * Update these IMDb IDs periodically to keep the list fresh.
+ * Returns movies from recent/trending film keywords.
+ * Cached for 10 minutes to conserve OMDb daily quota.
  */
 route.get("/trending", async (_req: Request, res: Response, next: Function) => {
     try {
-        const trendingImdbIds = [
-            "tt1375666", // Inception
-            "tt0137523", // Fight Club
-            "tt0816692", // Interstellar
-            "tt1392190", // Mad Max: Fury Road
-            "tt0245429", // Spirited Away
-            "tt0120689", // The Green Mile
-            "tt2582802", // Whiplash
-            "tt1305806", // The Secret in Their Eyes
-            "tt0114369", // Se7en
-            "tt0317248", // City of God
-        ];
+        const cached = getCached("trending");
+        if (cached) return res.status(200).json({ success: true, data: cached });
+        const movies = await fetchMoviesFromKeywords(TRENDING_KEYWORDS, 10);
+        setCache("trending", movies);
+        return res.status(200).json({ success: true, data: movies });
+    } catch (err) {
+        next(err);
+    }
+});
 
-        const results = await Promise.allSettled(
-            trendingImdbIds.map((id) => omdbGet<OmdbMovieDetail>({ i: id, plot: "short" })),
+/**
+ * GET /api/v1/movies/by-language?languages=Tamil,Korean&limit=8
+ * Returns movies fetched using language-specific film title keywords.
+ * Cached per language set for 10 minutes.
+ */
+route.get("/by-language", async (req: Request, res: Response, next: Function) => {
+    try {
+        const rawLanguages = String(req.query.languages ?? "").trim();
+        const limit = Math.min(Math.max(1, Number(req.query.limit) || 8), 20);
+
+        if (!rawLanguages) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        const requestedLanguages = rawLanguages.split(",").map((l) => l.trim()).filter(Boolean);
+        const codes = [...new Set(
+            requestedLanguages
+                .map((name) => LANGUAGE_NAME_TO_CODE[name] ?? name.toLowerCase())
+                .filter((code) => LANGUAGE_KEYWORDS[code])
+        )];
+
+        if (!codes.length) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        const cacheKey = `by-language:${codes.sort().join(",")}:${limit}`;
+        const cached = getCached(cacheKey);
+        if (cached) return res.status(200).json({ success: true, data: cached });
+
+        const perLanguage = Math.ceil(limit / codes.length);
+        const batches = await Promise.all(
+            codes.map((code) => fetchMoviesFromKeywords(LANGUAGE_KEYWORDS[code], perLanguage).catch(() => []))
         );
 
-        const movies = results
-            .filter((r): r is PromiseFulfilledResult<OmdbMovieDetail> => r.status === "fulfilled" && r.value.Response === "True")
-            .map((r) => normalizeDetail(r.value));
+        // Interleave so each language gets fair representation
+        const interleaved: ReturnType<typeof normalizeSearchItem>[] = [];
+        const maxLen = Math.max(...batches.map((b) => b.length));
+        for (let i = 0; i < maxLen && interleaved.length < limit; i++) {
+            for (const batch of batches) {
+                if (i < batch.length && interleaved.length < limit) {
+                    interleaved.push(batch[i]);
+                }
+            }
+        }
 
-        return res.status(200).json({ success: true, data: movies });
+        // Deduplicate by IMDb ID
+        const seen = new Set<string>();
+        const unique = interleaved.filter((m) => {
+            if (seen.has(m.providerMovieId)) return false;
+            seen.add(m.providerMovieId);
+            return true;
+        });
+
+        setCache(cacheKey, unique);
+        return res.status(200).json({ success: true, data: unique });
     } catch (err) {
         next(err);
     }
@@ -276,10 +452,6 @@ route.get("/provider/:imdbId", async (req: Request, res: Response, next: Functio
         }
 
         const data = await omdbGet<OmdbMovieDetail>({ i: value.imdbId, plot: "full" });
-
-        if (data.Response === "False") {
-            return next(new ApiError(404, apiMessage[404], true));
-        }
 
         return res.status(200).json({ success: true, data: normalizeDetail(data) });
     } catch (err) {

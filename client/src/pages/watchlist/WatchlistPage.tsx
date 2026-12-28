@@ -11,19 +11,12 @@ import { ArrowDownUp, Bookmark, BookmarkCheck, Check, ChevronDown, Compass, Eye,
 import { useStore } from "../../hooks/useStore";
 import { MovieCard } from "../../components/views/MovieCard";
 import { EmptyState } from "../../components/views/EmptyState";
-import { movies as seedMovies } from "../../utils/storeData";
 
 export function WatchlistPage() {
   const { watchlist, setWatched, toggleWatchlist, catalogMovies } = useStore();
   const [tab, setTab] = useState<"want" | "watched">("want");
 
-  // Merge seeded movies with API-fetched catalog movies (deduplicated by id)
-  const allMovies = [
-    ...seedMovies,
-    ...catalogMovies.filter((cm) => !seedMovies.some((sm) => sm.id === cm.id)),
-  ];
-
-  const list = allMovies.filter((movie) => watchlist[movie.id] === tab);
+  const list = catalogMovies.filter((movie) => watchlist[movie.id] === tab);
   const wantCount = Object.values(watchlist).filter((s) => s === "want").length;
   const watchedCount = Object.values(watchlist).filter((s) => s === "watched").length;
 

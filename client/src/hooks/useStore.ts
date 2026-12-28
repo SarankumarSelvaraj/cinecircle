@@ -18,6 +18,10 @@ export type StoreContextValue = {
   profile: IProfile;
   authUser: IUser | null;
   toast: (message: string) => void;
+  /** Look up a movie by its id from the combined catalog. Returns undefined if not yet loaded. */
+  findMovie: (id: string) => IMovie | undefined;
+  /** Merge additional movies into the catalog (called by pages after their own fetches). */
+  addMoviesToCatalog: (movies: IMovie[]) => void;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (displayName: string, username: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;

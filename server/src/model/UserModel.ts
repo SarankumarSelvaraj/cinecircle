@@ -78,8 +78,7 @@ const schema = new mongoose.Schema(
   }
 );
 
-schema.index({ username: 1 });
-schema.index({ emailId: 1 });
+
 
 const UserModel = mongoose.model("usermodels", schema);
 export default UserModel;

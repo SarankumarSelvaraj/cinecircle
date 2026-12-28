@@ -14,24 +14,35 @@ import { Poster } from "../components/views/Poster";
 import { PostCard } from "../components/views/PostCard";
 import { Rating } from "../components/views/Rating";
 import { EmptyState } from "../components/views/EmptyState";
+import { SpotlightSkeleton } from "../components/views/MovieCardSkeleton";
 import { IMovie } from "../entities";
+import { movies as fallbackMovies } from "../utils/storeData";
 import { apiConfigured, apiRequest } from "../api";
 import { transformApiMovie } from "../utils/helpers";
 
 export function FeedPage() {
   const { profile, posts, addPost } = useStore();
+  const { addMoviesToCatalog } = useStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState<"following" | "discover">("following");
   const [draft, setDraft] = useState("");
   const [spotlightMovies, setSpotlightMovies] = useState<IMovie[]>([]);
+  const [spotlightLoading, setSpotlightLoading] = useState(true);
 
   useEffect(() => {
-    if (!apiConfigured) return;
-    void apiRequest<any[]>("/movies/popular")
+    if (!apiConfigured) { setSpotlightLoading(false); setSpotlightMovies(fallbackMovies.slice(0, 4)); addMoviesToCatalog(fallbackMovies.slice(0, 4)); return; }
+    apiRequest<any[]>("/movies/popular")
       .then((items) => {
-        setSpotlightMovies((Array.isArray(items) ? items : []).slice(0, 4).map(transformApiMovie));
+        const mapped = (Array.isArray(items) ? items : []).slice(0, 4).map(transformApiMovie);
+        setSpotlightMovies(mapped);
+        addMoviesToCatalog(mapped);
       })
-      .catch(() => { /* silent — aside is non-critical */ });
+      .catch(() => {
+        // Fall back to curated movies so the spotlight isn't empty
+        setSpotlightMovies(fallbackMovies.slice(0, 4));
+        addMoviesToCatalog(fallbackMovies.slice(0, 4));
+      })
+      .finally(() => setSpotlightLoading(false));
   }, []);
 
   const filteredPosts = tab === "following"
@@ -127,7 +138,12 @@ export function FeedPage() {
 
     return (
       <aside className="feed-aside">
-        {spotlight && (
+        {spotlightLoading ? (
+          <section className="aside-card">
+            <div className="aside-title">TONIGHT'S PICK</div>
+            <SpotlightSkeleton />
+          </section>
+        ) : spotlight ? (
           <section className="aside-card spotlight-card">
             <div className="aside-title">TONIGHT'S PICK <Sparkles size={14} /></div>
             <Link to={`/movies/${spotlight.id}`} className="spotlight-film">
@@ -141,7 +157,7 @@ export function FeedPage() {
             </Link>
             <Link className="spotlight-link" to="/discover">Find your next film <ArrowRight size={13} /></Link>
           </section>
-        )}
+        ) : null}
 
         {talkList.length > 0 && (
           <section className="aside-card">

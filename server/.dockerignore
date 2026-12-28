@@ -1,0 +1,28 @@
+# Dependencies — Docker installs these fresh inside the image
+node_modules/
+
+# TypeScript compiled output — Docker runs tsc inside the image
+dist/
+
+# Runtime logs — should not be baked into the image
+logs/
+*.log
+
+# Local environment files — secrets are passed at runtime, never copied
+.env
+.env.*
+!.env.example
+
+# Git and editor metadata
+.git/
+.gitignore
+.DS_Store
+
+# Documentation
+*.md
+QUICK_START.md
+
+# Test files
+**/*.test.ts
+**/*.spec.ts
+coverage/

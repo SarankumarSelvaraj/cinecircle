@@ -25,6 +25,7 @@ import routerPosts from "./routes/posts/route";
 import routerComments from "./routes/comments/route";
 import routerWatchlist from "./routes/watchlist/route";
 import routerNotifications from "./routes/notifications/route";
+import routerAi from "./routes/ai/route";
 
 export const app = express();
 
@@ -94,6 +95,7 @@ app.use("/api/v1/feed", writeLimiter, routerPosts);
 app.use("/api/v1/comments", writeLimiter, routerComments);
 app.use("/api/v1/watchlist", writeLimiter, routerWatchlist);
 app.use("/api/v1/notifications", routerNotifications);
+app.use("/api/v1/ai", writeLimiter, routerAi);
 
 // 404 handler
 app.use((_req: Request, _res: Response, next: NextFunction) => {

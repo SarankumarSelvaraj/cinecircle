@@ -13,20 +13,21 @@ import { Avatar } from "../../components/views/Avatar";
 import { PostCard } from "../../components/views/PostCard";
 import { ReviewCard } from "../../components/views/ReviewCard";
 import { MovieCard } from "../../components/views/MovieCard";
-import { movies as seedMovies } from "../../utils/storeData";
+import { LanguageSuggestionsSection } from "../../components/views/LanguageSuggestionsSection";
 
 export function ProfilePage() {
   const { profile, posts, reviews, watchlist, catalogMovies } = useStore();
   const [tab, setTab] = useState("Posts");
 
-  const allMovies = [
-    ...seedMovies,
-    ...catalogMovies.filter((cm) => !seedMovies.some((sm) => sm.id === cm.id)),
-  ];
-
   const userPosts = posts.filter((p) => p.handle === profile.handle);
   const userReviews = reviews.filter((r) => r.handle === profile.handle);
   const watchedCount = Object.values(watchlist).filter((s) => s === "watched").length;
+
+  const render_watchlist_tab = () => (
+    <div className="movie-grid">
+      {catalogMovies.filter((m) => watchlist[m.id]).map((movie) => <MovieCard key={movie.id} movie={movie} />)}
+    </div>
+  );
 
   const render_cover = () => (
     <div className="profile-cover">
@@ -89,10 +90,8 @@ export function ProfilePage() {
       )
   );
 
-  const render_watchlist_tab = () => (
-    <div className="movie-grid">
-      {allMovies.filter((m) => watchlist[m.id]).map((movie) => <MovieCard key={movie.id} movie={movie} />)}
-    </div>
+  const render_for_you_tab = () => (
+    <LanguageSuggestionsSection languages={profile.languages} />
   );
 
   return (
@@ -101,13 +100,14 @@ export function ProfilePage() {
       {render_head()}
       <div className="profile-content">
         <div className="profile-tabs">
-          {["Posts", "Reviews", "Watchlist"].map((item) => (
+          {["Posts", "Reviews", "Watchlist", "For You"].map((item) => (
             <button key={item} onClick={() => setTab(item)} className={tab === item ? "active" : ""}>{item}</button>
           ))}
         </div>
         {tab === "Posts" && render_posts_tab()}
         {tab === "Reviews" && render_reviews_tab()}
         {tab === "Watchlist" && render_watchlist_tab()}
+        {tab === "For You" && render_for_you_tab()}
       </div>
     </div>
   );
