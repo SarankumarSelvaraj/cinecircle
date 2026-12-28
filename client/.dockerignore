@@ -1,0 +1,21 @@
+# Dependencies — Docker installs these fresh inside the image
+node_modules/
+
+# Previous build output — Docker builds fresh inside the image
+dist/
+
+# Local environment files — VITE_ vars are passed as build args, not .env files
+.env
+.env.*
+!.env.example
+
+# TypeScript build info cache
+*.tsbuildinfo
+
+# Git and editor metadata
+.git/
+.gitignore
+.DS_Store
+
+# Documentation
+*.md

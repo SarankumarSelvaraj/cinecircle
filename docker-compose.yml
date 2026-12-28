@@ -1,0 +1,160 @@
+# =============================================================================
+# CineCircle — Docker Compose
+# Runs: frontend (Nginx + React) + backend (Node.js + Express)
+# MongoDB: external MongoDB Atlas — no local container needed
+# Redis: optional local container — remove the redis service and REDIS_URL
+#         if you do not want caching locally
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Backend — Express API + WebSocket server
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./server # Dockerfile lives inside server/
+      dockerfile: Dockerfile
+    image: cinecircle-backend:latest # explicit name — used for docker push to Docker Hub
+    container_name: cinecircle-backend
+    restart: unless-stopped # Restart on crash; stop only on explicit `docker compose down`
+
+    environment:
+      # ── Required ────────────────────────────────────────────────────────────
+      NODE_ENV: production
+      PORT: 5000
+      MONGODB_URI: ${MONGODB_URI}
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET}
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET}
+
+      # ── Optional: Redis cache ────────────────────────────────────────────────
+      # Points to the redis service below using the Docker service name
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+
+      # ── Optional: movie data ────────────────────────────────────────────────
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
+      OMDB_BASE_URL: ${OMDB_BASE_URL:-https://www.omdbapi.com}
+
+      # ── Optional: Groq AI ────────────────────────────────────────────────────
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+
+      # ── Optional: email ─────────────────────────────────────────────────────
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5000}
+
+      # ── Optional: Cloudinary ─────────────────────────────────────────────────
+      # Only set these if you have Cloudinary configured.
+      # Omitting them entirely satisfies Joi's optional() validation.
+      # CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      # CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+      # CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+
+      # ── Optional: socket ─────────────────────────────────────────────────────
+      # Only set if you have a specific socket domain configured.
+      # SOCKET_DOMAIN: ${SOCKET_DOMAIN}
+
+    # Only expose port 5000 to the host for direct API testing (e.g. Postman).
+    # The frontend container reaches the backend through the internal Docker
+    # network using the service name "backend", not through the host.
+    ports:
+      - "5000:5000"
+
+    networks:
+      - cinecircle-net
+
+    # Wait for Redis to be healthy before starting the backend.
+    # The backend handles a Redis failure gracefully, but starting in order
+    # avoids noisy connection-refused errors in logs.
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # Frontend — Nginx serving the React SPA
+  # Proxies /api/* to the backend service (see client/nginx.conf)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./client # Dockerfile lives inside client/
+      dockerfile: Dockerfile
+      args:
+        # This build arg overrides the VITE_API_BASE_URL at build time.
+        # /api/v1 is a root-relative path — Nginx proxies it to the backend.
+        # You do NOT need to change this for different deployment environments.
+        VITE_API_BASE_URL: /api/v1
+    image: cinecircle-frontend:latest # explicit name — used for docker push to Docker Hub
+    container_name: cinecircle-frontend
+    restart: unless-stopped
+
+    ports:
+      - "3000:80" # Access the app at http://localhost:3000
+
+    networks:
+      - cinecircle-net
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # Redis — optional in-memory cache
+  # Remove this service (and REDIS_URL from backend env) if you do not need it.
+  # The backend continues working without Redis — it just skips caching.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine # Lightweight official Redis image
+    container_name: cinecircle-redis
+    restart: unless-stopped
+
+    # No ports exposed to host — only the backend service needs Redis.
+    # Keeping it off the host port reduces attack surface.
+
+    networks:
+      - cinecircle-net
+
+    # Persist Redis data across container restarts
+    volumes:
+      - redis-data:/data
+
+    # Redis health check — ping returns PONG when ready
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  cinecircle-net:
+    driver: bridge
+    # All three containers share this network.
+    # They communicate using service names (backend, frontend, redis)
+    # instead of IP addresses. Docker's built-in DNS resolves them.
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  redis-data:
+    # Named volume — persists Redis data between `docker compose down` and
+    # `docker compose up`. Survives container recreation.
+    # Use `docker compose down -v` to also remove this volume.
